@@ -52,16 +52,30 @@ body.solo #wx{display:none}
 body.chart #left,body.chart #calbox,body.chart #credit{display:none}
 body.chart #right{width:100%;padding:8px}
 body.chart #head{font-size:28px}
-body.chart #pct{font-size:72px}
+#wx{display:flex;justify-content:space-around;width:100%;margin-top:12px;min-height:130px;text-align:center}
+#wx div{display:flex;flex-direction:column;align-items:center}
+#wx i{font-style:normal;font-size:50px;line-height:1.15}
+#wx b{font-size:27px}
+#wx span{font-size:14px;color:#bbb}
+#wx.v1 i{font-size:28px;line-height:1.5}
+#wx.v1 b{font-size:18px}
+#wx.v2 b{font-size:24px;color:#64d2ff}
+#wx em{font-style:normal;font-size:12px}
+#head{white-space:nowrap;gap:6px}
+#name{font-size:15px}
+#pct{font-size:32px}
+body.chart #name{font-size:26px}
+body.chart #pct{font-size:60px}
+#pct small{font-size:12px;color:#bbb}
 </style>
 </head>
 <body>
-<div id="left"><div id="time">--:--</div><div id="date"></div><section id="wx"><div id="sky">…</div><div id="temp">--°</div></section></div>
+<div id="left"><div id="time">--:--</div><div id="date"></div><section id="wx">…</section></div>
 <div id="right">
   
   <div id="calbox"><table id="cal"></table></div>
-  <section id="market"><div id="head"><span>SPY 週足</span><b id="pct"></b></div><div id="plot"></div><button id="keybtn">タップしてAPIキーを入力</button></section>
-  <div id="credit">Weather data by Open-Meteo.com ・ v6</div>
+  <section id="market"><div id="head"><span id="name"></span><b id="pct"></b></div><div id="plot"></div><button id="keybtn">タップしてAPIキーを入力</button></section>
+  <div id="credit">Weather data by Open-Meteo.com ・ v8</div>
 </div>
 <script>
 var $=function(id){return document.getElementById(id)};
@@ -89,56 +103,81 @@ function sky(c,isDay){
   if(c<=1)return isDay?'☀️':'🌙';if(c===2)return isDay?'⛅️':'☁️';if(c===3)return '☁️';if(c<=48)return '🌫';
   if(c<=67)return '🌧';if(c<=77)return '❄️';if(c<=82)return '🌧';if(c<=86)return '❄️';return '⛈';
 }
-function weather(){
-  fetch('https://api.open-meteo.com/v1/forecast?latitude='+pos.latitude.toFixed(2)+'&longitude='+pos.longitude.toFixed(2)+'&current_weather=true&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1')
-  .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()})
-  .then(function(j){
-    var c=j.current_weather,q=j.daily;
-    rise=q.sunrise[0].slice(11);set=q.sunset[0].slice(11);
-    $('temp').textContent=Math.round(c.temperature)+'°';
-    $('sky').textContent=sky(c.weathercode,c.is_day!==0);err='';
-    tick();
-  }).catch(function(e){err=e.message;$('sky').textContent='⚠️';clearTimeout(retry);retry=setTimeout(weather,30000)});
+var wd=null,view=0;
+function showWx(){
+  var el=$('wx');
+  if(!wd){el.textContent=err?'⚠️':'…';return}
+  var c=wd.current_weather,q=wd.daily,n=view===1?7:3,h='';
+  for(var i=0;i<n;i++){
+    var d=new Date(q.time[i]+'T12:00'),lab=view===1?W[d.getDay()]:['今日','明日','明後日'][i];
+    var icon=i===0&&view===0?sky(c.weathercode,c.is_day!==0):sky(q.weathercode[i],true);
+    var hi=Math.round(q.temperature_2m_max[i]),low=Math.round(q.temperature_2m_min[i]),pop=q.precipitation_probability_max[i];
+    var main=view===2?'☂'+(pop==null?'-':pop)+'%':(view===0&&i===0?Math.round(c.temperature):hi)+'°';
+    var subline=view===2?'':(view===0&&i===0?hi+'°/'+low+'°':low+'°');
+    h+='<div><span>'+lab+'</span><i>'+icon+'</i><b>'+main+'</b><span>'+subline+'</span></div>';
+  }
+  el.className='v'+view;el.innerHTML=h+(err?'<em>⚠️</em>':'');
 }
-function getKey(){try{return localStorage.getItem('td_key')||''}catch(e){return memKey}}
+function weather(){
+  fetch('https://api.open-meteo.com/v1/forecast?latitude='+pos.latitude.toFixed(2)+'&longitude='+pos.longitude.toFixed(2)+'&current_weather=true&daily=weathercode,sunrise,sunset,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7')
+  .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()})
+  .then(function(j){wd=j;err='';rise=j.daily.sunrise[0].slice(11);set=j.daily.sunset[0].slice(11);showWx();tick()})
+  .catch(function(e){err=e.message;showWx();clearTimeout(retry);retry=setTimeout(weather,30000)});
+}
+var API_KEY='';
+function getKey(){if(API_KEY)return API_KEY;try{return localStorage.getItem('td_key')||''}catch(e){return memKey}}
 var memKey='',rows=null,stockErr='';
 function col(now,prev){var p=(now-prev)/prev*100;return p>0.1?'#30d158':p<-0.1?'#ff453a':'#ffffff'}
+var SYM=[['SPY','S&P500'],['QQQ','ナスダック100'],['DIA','NYダウ']],TF=[['1week','週足','前週比'],['1day','日足','前日比'],['1month','月足','前月比']];
+var si=0,ti=0,cache={};
+try{si=(+localStorage.getItem('si')||0)%3;ti=(+localStorage.getItem('ti')||0)%3}catch(e){}
 function draw(){
-  var el=$('plot'),w=el.clientWidth,h=el.clientHeight;
-  if(!rows||!w||!h)return;
+  $('name').textContent=SYM[si][1]+' '+TF[ti][1];
+  var el=$('plot');
+  if(rows){var n=rows[rows.length-1].c,m=rows[rows.length-2].c,p=(n-m)/m*100;
+    $('pct').innerHTML='<small>'+TF[ti][2]+'</small> '+(p>0?'+':'')+p.toFixed(2)+'%';$('pct').style.color=col(n,m)}
+  else $('pct').textContent='';
+  el.innerHTML='';
+  var w=el.clientWidth,h=el.clientHeight;
+  if(!rows)return
   var hi=Math.max.apply(null,rows.map(function(r){return r.h})),lo=Math.min.apply(null,rows.map(function(r){return r.l}));
   var y=function(v){return (2+(hi-v)/(hi-lo||1)*(h-4)).toFixed(1)},step=w/(rows.length-1),o='';
   for(var i=1;i<rows.length;i++){
     var r=rows[i],c=col(r.c,rows[i-1].c),x=(i-.5)*step,top=+y(Math.max(r.o,r.c)),bot=+y(Math.min(r.o,r.c));
     o+='<path d="M'+x.toFixed(1)+' '+y(r.h)+'V'+y(r.l)+'" stroke="'+c+'" stroke-width="1.5"/><rect x="'+(x-step*.35).toFixed(1)+'" y="'+top+'" width="'+(step*.7).toFixed(1)+'" height="'+Math.max(2,bot-top).toFixed(1)+'" fill="'+c+'"/>';
   }
-  el.innerHTML='<svg width="'+w+'" height="'+h+'">'+o+'</svg>';
-  var n=rows[rows.length-1].c,m=rows[rows.length-2].c,p=(n-m)/m*100;
-  $('pct').textContent=(p>0?'+':'')+p.toFixed(2)+'%';$('pct').style.color=col(n,m);
+  if(w&&h)el.innerHTML='<svg width="'+w+'" height="'+h+'">'+o+'</svg>';
 }
 function stocks(){
-  var k=getKey();$('keybtn').style.display=k&&!stockErr?'none':'block';
-  if(!k)return;
-  fetch('https://api.twelvedata.com/time_series?symbol=SPY&interval=1week&outputsize=27&apikey='+encodeURIComponent(k))
+  var k=getKey(),id=SYM[si][0]+TF[ti][0],hit=cache[id];
+  rows=hit?hit.rows:null;draw();
+  $('keybtn').style.display=k?'none':'block';
+  if(!k||(hit&&Date.now()-hit.at<840000))return;
+  fetch('https://api.twelvedata.com/time_series?symbol='+SYM[si][0]+'&interval='+TF[ti][0]+'&outputsize=27&apikey='+encodeURIComponent(k))
   .then(function(r){return r.json()})
   .then(function(j){
     if(!j.values||j.values.length<2)throw new Error(j.message||'データなし');
-    rows=j.values.map(function(v){return {o:+v.open,h:+v.high,l:+v.low,c:+v.close}}).reverse();
-    stockErr='';$('keybtn').style.display='none';draw();
+    cache[id]={at:Date.now(),rows:j.values.map(function(v){return {o:+v.open,h:+v.high,l:+v.low,c:+v.close}}).reverse()};
+    if(id!==SYM[si][0]+TF[ti][0])return;
+    rows=cache[id].rows;stockErr='';$('keybtn').style.display='none';draw();
   }).catch(function(e){
+    if(id!==SYM[si][0]+TF[ti][0])return;
     stockErr=e.message;$('keybtn').textContent='⚠️ タップして確認';$('keybtn').style.display='block';
   });
 }
+function pick(){try{localStorage.setItem('si',si);localStorage.setItem('ti',ti)}catch(e){}stockErr='';stocks()}
+$('head').addEventListener('click',function(){si=(si+1)%3;pick()});
+$('plot').addEventListener('click',function(){ti=(ti+1)%3;pick()});
 $('keybtn').addEventListener('click',function(){
   var k=prompt((stockErr?'エラー: '+stockErr+'\n':'')+'Twelve DataのAPIキー',getKey());
   if(!k)return;
-  memKey=k.trim();stockErr='';try{localStorage.setItem('td_key',memKey)}catch(e){}
+  memKey=k.trim();stockErr='';cache={};try{localStorage.setItem('td_key',memKey)}catch(e){}
   stocks();
 });
 window.addEventListener('resize',draw);
 function awake(){if(navigator.wakeLock&&document.visibilityState==='visible')navigator.wakeLock.request('screen').catch(function(){})}
 document.addEventListener('click',awake);
-$('sky').addEventListener('click',function(){if(err)alert('天気の取得エラー: '+err)});
+$('wx').addEventListener('click',function(){if(!wd){if(err)alert('天気の取得エラー: '+err);return}view=(view+1)%3;showWx()});
 document.addEventListener('visibilitychange',function(){awake();tick();if(!document.hidden){weather();stocks()}});
 var sx=0,sy=0,mode=0,names=['','solo','chart'];
 try{mode=+localStorage.getItem('mode')||0}catch(e){}
