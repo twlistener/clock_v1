@@ -29,7 +29,8 @@ td,th{padding:1px 0;font-weight:500}
 th{color:#888;font-size:13px}
 .today{background:#eee;color:#000;border-radius:6px;font-weight:800}
 #market{flex:1;min-height:0;position:relative;overflow:hidden}
-#stock{position:absolute;left:0;top:0;width:142.86%;height:142.86%;transform:scale(.7);transform-origin:0 0}
+#stock{position:absolute;inset:0}
+#stock>div:first-child{height:100%}
 #shield{position:absolute;inset:0 0 30px 0}
 #credit{font-size:8px;color:#666;text-align:right}
 body.solo #right{display:none}
@@ -40,20 +41,22 @@ body.solo #time span+span::before{content:":"}
 body.solo #date{font-size:38px}
 body.solo #wx{display:none}
 @media (orientation:portrait){body{flex-direction:column}#left,#right{width:100%;height:50%}#right{padding:0 8px 4px}#time{font-size:min(14vh,26vw)}}
+#wx #sky{font-size:64px;line-height:1.1;max-width:none}
+#wx #temp{font-size:56px;font-weight:600}
 </style>
 </head>
 <body>
-<div id="left"><div id="time">--:--</div><div id="date"></div><section id="wx"><div id="temp">--°</div><div><div id="sky">天気を取得中</div><div class="sub" id="range"></div><div class="sub" id="sun"></div></div></section></div>
+<div id="left"><div id="time">--:--</div><div id="date"></div><section id="wx"><div id="sky">…</div><div id="temp">--°</div></section></div>
 <div id="right">
   
   <div id="calbox"><table id="cal"></table></div>
   <section id="market"><div id="stock" class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div></div><div id="shield"></div></section>
-  <div id="credit">Weather data by Open-Meteo.com</div>
+  <div id="credit">Weather data by Open-Meteo.com ・ v5</div>
 </div>
 <script>
 var $=function(id){return document.getElementById(id)};
 var W='日月火水木金土', rise='06:00', set='18:00', day='';
-var retry,pos={latitude:35.68,longitude:139.76}, place='東京';
+var err='',retry,pos={latitude:35.68,longitude:139.76}, place='東京';
 function pad(n){return String(n).padStart(2,'0')}
 function calendar(d){
   var y=d.getFullYear(),m=d.getMonth(),first=new Date(y,m,1).getDay(),last=new Date(y,m+1,0).getDate();
@@ -72,9 +75,9 @@ function tick(){
   $('left').style.color=(hm>=rise&&hm<set)?'#ffb43c':'#4da3ff';
   if(day!==d.toDateString()){day=d.toDateString();calendar(d);weather()}
 }
-function sky(c){
-  if(c===0)return '快晴';if(c<=2)return '晴れ';if(c===3)return 'くもり';if(c<=48)return '霧';
-  if(c<=67)return '雨';if(c<=77)return '雪';if(c<=82)return 'にわか雨';if(c<=86)return 'にわか雪';return '雷雨';
+function sky(c,isDay){
+  if(c<=1)return isDay?'☀️':'🌙';if(c===2)return isDay?'⛅️':'☁️';if(c===3)return '☁️';if(c<=48)return '🌫';
+  if(c<=67)return '🌧';if(c<=77)return '❄️';if(c<=82)return '🌧';if(c<=86)return '❄️';return '⛈';
 }
 function weather(){
   fetch('https://api.open-meteo.com/v1/forecast?latitude='+pos.latitude.toFixed(2)+'&longitude='+pos.longitude.toFixed(2)+'&current_weather=true&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1')
@@ -83,23 +86,21 @@ function weather(){
     var c=j.current_weather,q=j.daily;
     rise=q.sunrise[0].slice(11);set=q.sunset[0].slice(11);
     $('temp').textContent=Math.round(c.temperature)+'°';
-    $('sky').textContent=place+' '+sky(c.weathercode);
-    $('range').innerHTML='最高'+Math.round(q.temperature_2m_max[0])+'° 最低'+Math.round(q.temperature_2m_min[0])+'° 降水'+q.precipitation_probability_max[0]+'%';
-    $('sun').innerHTML='日の出 '+rise+'<br>日の入り '+set;
+    $('sky').textContent=sky(c.weathercode,c.is_day!==0);err='';
     tick();
-  }).catch(function(e){$('sky').textContent='天気を取得できません（'+e.message+'）';clearTimeout(retry);retry=setTimeout(weather,30000)});
+  }).catch(function(e){err=e.message;$('sky').textContent='⚠️';clearTimeout(retry);retry=setTimeout(weather,30000)});
 }
 function stocks(){
   var s=document.createElement('script');
-  s.src='https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js';
+  s.src='https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
   s.async=true;
-  s.text=JSON.stringify({width:'100%',height:'100%',colorTheme:'dark',isTransparent:true,showSymbolLogo:false,locale:'ja',symbolsGroups:[{name:'米国ETF・為替',symbols:[
-    {name:'AMEX:SPY',displayName:'S&P500 (SPY)'},{name:'NASDAQ:QQQ',displayName:'NASDAQ100 (QQQ)'},
-    {name:'AMEX:DIA',displayName:'NYダウ (DIA)'},{name:'AMEX:VT',displayName:'全世界 (VT)'},{name:'FX:USDJPY',displayName:'ドル円'}]}]});
+  s.text=JSON.stringify({autosize:true,symbol:'AMEX:SPY',interval:'W',timezone:'Asia/Tokyo',theme:'dark',style:'1',locale:'ja',
+    backgroundColor:'#161618',hide_top_toolbar:true,hide_side_toolbar:true,hide_legend:false,hide_volume:true,allow_symbol_change:false,save_image:false,calendar:false});
   $('stock').appendChild(s);
 }
 function awake(){if(navigator.wakeLock&&document.visibilityState==='visible')navigator.wakeLock.request('screen').catch(function(){})}
 document.addEventListener('click',awake);
+$('sky').addEventListener('click',function(){if(err)alert('天気の取得エラー: '+err)});
 document.addEventListener('visibilitychange',function(){awake();tick();if(!document.hidden)weather()});
 var sx=0,sy=0;
 try{if(localStorage.getItem('solo')==='1')document.body.classList.add('solo')}catch(e){}
