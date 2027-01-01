@@ -67,6 +67,14 @@ body.chart #head{font-size:28px}
 body.chart #name{font-size:26px}
 body.chart #pct{font-size:60px}
 #pct small{font-size:12px;color:#bbb}
+#hours{position:fixed;inset:0;z-index:20;background:#000;display:grid;grid-template-columns:repeat(12,1fr);grid-template-rows:1fr 1fr;padding:6px 4px;text-align:center}
+#hours[hidden]{display:none}
+#hours div{display:flex;flex-direction:column;align-items:center;justify-content:center}
+#hours span{font-size:16px;color:#bbb}
+#hours i{font-style:normal;font-size:32px;line-height:1.5}
+#hours b{font-size:22px}
+#hours em{font-style:normal;font-size:13px;color:#64d2ff;margin-top:4px}
+@media (orientation:portrait){#hours{grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(6,1fr)}}
 </style>
 </head>
 <body>
@@ -75,8 +83,9 @@ body.chart #pct{font-size:60px}
   
   <div id="calbox"><table id="cal"></table></div>
   <section id="market"><div id="head"><span id="name"></span><b id="pct"></b></div><div id="plot"></div><button id="keybtn">タップしてAPIキーを入力</button></section>
-  <div id="credit">Weather data by Open-Meteo.com ・ v8</div>
+  <div id="credit">Weather data by Open-Meteo.com ・ v9</div>
 </div>
+<div id="hours" hidden></div>
 <script>
 var $=function(id){return document.getElementById(id)};
 var W='日月火水木金土', rise='06:00', set='18:00', day='';
@@ -118,8 +127,19 @@ function showWx(){
   }
   el.className='v'+view;el.innerHTML=h+(err?'<em>⚠️</em>':'');
 }
+function showHours(){
+  var o=wd.hourly,d=new Date(),now=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours());
+  var i=0;while(i<o.time.length-1&&o.time[i].slice(0,13)<now)i++;
+  var h='';
+  for(var n=i;n<i+24&&n<o.time.length;n++){
+    var pop=o.precipitation_probability[n];
+    h+='<div><span>'+(n===i?'今':+o.time[n].slice(11,13)+'時')+'</span><i>'+sky(o.weathercode[n],o.is_day[n]!==0)+'</i><b>'+Math.round(o.temperature_2m[n])+'°</b><em>☂'+(pop==null?'-':pop)+'%</em></div>';
+  }
+  $('hours').innerHTML=h;$('hours').hidden=false;
+}
+$('hours').addEventListener('click',function(){this.hidden=true;view=0;showWx()});
 function weather(){
-  fetch('https://api.open-meteo.com/v1/forecast?latitude='+pos.latitude.toFixed(2)+'&longitude='+pos.longitude.toFixed(2)+'&current_weather=true&daily=weathercode,sunrise,sunset,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7')
+  fetch('https://api.open-meteo.com/v1/forecast?latitude='+pos.latitude.toFixed(2)+'&longitude='+pos.longitude.toFixed(2)+'&current_weather=true&hourly=temperature_2m,weathercode,precipitation_probability,is_day&daily=weathercode,sunrise,sunset,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7')
   .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()})
   .then(function(j){wd=j;err='';rise=j.daily.sunrise[0].slice(11);set=j.daily.sunset[0].slice(11);showWx();tick()})
   .catch(function(e){err=e.message;showWx();clearTimeout(retry);retry=setTimeout(weather,30000)});
@@ -177,7 +197,7 @@ $('keybtn').addEventListener('click',function(){
 window.addEventListener('resize',draw);
 function awake(){if(navigator.wakeLock&&document.visibilityState==='visible')navigator.wakeLock.request('screen').catch(function(){})}
 document.addEventListener('click',awake);
-$('wx').addEventListener('click',function(){if(!wd){if(err)alert('天気の取得エラー: '+err);return}view=(view+1)%3;showWx()});
+$('wx').addEventListener('click',function(){if(!wd){if(err)alert('天気の取得エラー: '+err);return}if(view===2){showHours();return}view++;showWx()});
 document.addEventListener('visibilitychange',function(){awake();tick();if(!document.hidden){weather();stocks()}});
 var sx=0,sy=0,mode=0,names=['','solo','chart'];
 try{mode=+localStorage.getItem('mode')||0}catch(e){}
