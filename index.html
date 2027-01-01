@@ -4,48 +4,116 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>充電時計</title>
-<meta name="claude:search" content="横向きのスマートフォンに大きな時刻と日付を表示する置き時計アプリです。黒い背景で、タップすると文字色が切り替わります。StandBy風の時計です。">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="充電時計">
 <link rel="apple-touch-icon" href="icon.png">
 <style>
-:root{color-scheme:dark;--bg:#000;--fg:#f2f2f2;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-html,body{height:100%;margin:0;background:var(--bg)}
-body{color:var(--fg);font-family:-apple-system,"Hiragino Sans",sans-serif;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;align-items:center;justify-content:center;user-select:none;-webkit-user-select:none;cursor:pointer;touch-action:manipulation}
-#time{font-size:min(31vw,62vh);font-weight:700;line-height:1;white-space:nowrap}
-#date{font-size:min(6vw,11vh);margin-top:.4em;opacity:.7}
-#hint{font-size:14px;margin-top:32px;opacity:.5;display:none}
-@media (orientation:portrait){#hint{display:block}}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#000;color:#eee;overflow:hidden}
+body{font-family:-apple-system,"Hiragino Sans",sans-serif;font-variant-numeric:tabular-nums;display:flex;-webkit-user-select:none;user-select:none}
+#left{width:44%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#ffb43c;transition:color 2s}
+#time{font-family:ui-rounded,-apple-system,sans-serif;font-size:min(40vh,23vw);font-weight:700;line-height:.88;text-align:center}
+#time span{display:block}
+#date{font-size:16px;margin-top:14px;font-weight:600}
+#right{width:56%;height:100%;display:grid;grid-template-columns:38% minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1.05fr) auto;gap:6px;padding:8px 8px 3px 0}
+#wx,#calbox,#market{background:#161618;border-radius:14px;min-width:0;min-height:0}
+#wx{display:flex;flex-direction:column;justify-content:center;padding:4px 10px}
+#temp{font-size:38px;font-weight:300;line-height:1.1}
+#sky{font-size:13px}
+.sub{font-size:10px;color:#999;margin-top:3px;line-height:1.4}
+#calbox{display:flex;align-items:center;padding:4px 6px}
+table{width:100%;border-collapse:collapse;text-align:center;font-size:11px;line-height:1.35}
+caption{font-size:12px;font-weight:700;padding-bottom:2px}
+td,th{padding:1px 0;font-weight:400}
+th{color:#777}
+.today{background:#eee;color:#000;border-radius:5px;font-weight:700}
+#market{grid-column:1/3;position:relative;overflow:hidden}
+#stock{position:absolute;left:0;top:0;width:142.86%;height:142.86%;transform:scale(.7);transform-origin:0 0}
+#shield{position:absolute;inset:0 0 30px 0}
+#credit{grid-column:1/3;font-size:8px;color:#666;text-align:right}
+body.solo #right{display:none}
+body.solo #left{width:100%;height:100%}
+body.solo #time{font-size:min(31vw,62vh);line-height:1;white-space:nowrap}
+body.solo #time span{display:inline}
+body.solo #time span+span::before{content:":"}
+body.solo #date{font-size:24px}
+@media (orientation:portrait){body{flex-direction:column}#left{width:100%;height:42%}#time{font-size:min(17vh,40vw)}#right{width:100%;height:58%;padding:0 8px 6px}}
 </style>
 </head>
 <body>
-<div id="time">--:--</div>
-<div id="date"></div>
-<div id="hint">横向きにすると大きく表示します。タップで色を変更</div>
+<div id="left"><div id="time">--:--</div><div id="date"></div></div>
+<div id="right">
+  <section id="wx"><div id="temp">--°</div><div><div id="sky">天気を取得中</div><div class="sub" id="range"></div><div class="sub" id="sun"></div></div></section>
+  <div id="calbox"><table id="cal"></table></div>
+  <section id="market"><div id="stock" class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div></div><div id="shield"></div></section>
+  <div id="credit">Weather data by Open-Meteo.com</div>
+</div>
 <script>
-var colors=['#f2f2f2','#ff9f0a','#30d158','#64d2ff','#8a1c14'];
-var i=0;
-try{i=Number(localStorage.getItem('color'))||0}catch(e){}
-function paint(){document.documentElement.style.setProperty('--fg',colors[i%colors.length])}
+var $=function(id){return document.getElementById(id)};
+var W='日月火水木金土', rise='06:00', set='18:00', day='';
+var pos={latitude:35.68,longitude:139.76}, place='東京';
+function pad(n){return String(n).padStart(2,'0')}
+function calendar(d){
+  var y=d.getFullYear(),m=d.getMonth(),first=new Date(y,m,1).getDay(),last=new Date(y,m+1,0).getDate();
+  var h='<caption>'+y+'年'+(m+1)+'月</caption><tr>'+W.split('').map(function(w){return '<th>'+w+'</th>'}).join('')+'</tr><tr>';
+  for(var i=0;i<first;i++)h+='<td></td>';
+  for(var n=1;n<=last;n++){
+    h+='<td'+(n===d.getDate()?' class="today"':'')+'>'+n+'</td>';
+    if((first+n)%7===0)h+='</tr><tr>';
+  }
+  $('cal').innerHTML=h+'</tr>';
+}
 function tick(){
-  var d=new Date();
-  document.getElementById('time').textContent=d.getHours()+':'+String(d.getMinutes()).padStart(2,'0');
-  document.getElementById('date').textContent=(d.getMonth()+1)+'月'+d.getDate()+'日（'+'日月火水木金土'[d.getDay()]+'）';
+  var d=new Date(),hm=pad(d.getHours())+':'+pad(d.getMinutes());
+  $('time').innerHTML='<span>'+pad(d.getHours())+'</span><span>'+pad(d.getMinutes())+'</span>';
+  $('date').textContent=(d.getMonth()+1)+'月'+d.getDate()+'日（'+W[d.getDay()]+'）';
+  $('left').style.color=(hm>=rise&&hm<set)?'#ffb43c':'#4da3ff';
+  if(day!==d.toDateString()){day=d.toDateString();calendar(d);weather()}
 }
-var lock=null;
-function keepAwake(){
-  if(!navigator.wakeLock||document.visibilityState!=='visible')return;
-  if(lock&&!lock.released)return;
-  navigator.wakeLock.request('screen').then(function(l){lock=l}).catch(function(){});
+function sky(c){
+  if(c===0)return '快晴';if(c<=2)return '晴れ';if(c===3)return 'くもり';if(c<=48)return '霧';
+  if(c<=67)return '雨';if(c<=77)return '雪';if(c<=82)return 'にわか雨';if(c<=86)return 'にわか雪';return '雷雨';
 }
-document.addEventListener('click',function(){
-  i=(i+1)%colors.length;paint();keepAwake();
-  try{localStorage.setItem('color',i)}catch(e){}
+function weather(){
+  fetch('https://api.open-meteo.com/v1/forecast?latitude='+pos.latitude.toFixed(2)+'&longitude='+pos.longitude.toFixed(2)+'&current_weather=true&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1')
+  .then(function(r){if(!r.ok)throw 0;return r.json()})
+  .then(function(j){
+    var c=j.current_weather,q=j.daily;
+    rise=q.sunrise[0].slice(11);set=q.sunset[0].slice(11);
+    $('temp').textContent=Math.round(c.temperature)+'°';
+    $('sky').textContent=place+' '+sky(c.weathercode);
+    $('range').innerHTML='最高'+Math.round(q.temperature_2m_max[0])+'° 最低'+Math.round(q.temperature_2m_min[0])+'° 降水'+q.precipitation_probability_max[0]+'%';
+    $('sun').innerHTML='日の出 '+rise+'<br>日の入り '+set;
+    tick();
+  }).catch(function(){$('sky').textContent='天気を取得できません'});
+}
+function stocks(){
+  var s=document.createElement('script');
+  s.src='https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js';
+  s.async=true;
+  s.text=JSON.stringify({width:'100%',height:'100%',colorTheme:'dark',isTransparent:true,showSymbolLogo:false,locale:'ja',symbolsGroups:[{name:'米国ETF・為替',symbols:[
+    {name:'AMEX:SPY',displayName:'S&P500 (SPY)'},{name:'NASDAQ:QQQ',displayName:'NASDAQ100 (QQQ)'},
+    {name:'AMEX:DIA',displayName:'NYダウ (DIA)'},{name:'AMEX:VT',displayName:'全世界 (VT)'},{name:'FX:USDJPY',displayName:'ドル円'}]}]});
+  $('stock').appendChild(s);
+}
+function awake(){if(navigator.wakeLock&&document.visibilityState==='visible')navigator.wakeLock.request('screen').catch(function(){})}
+document.addEventListener('click',awake);
+document.addEventListener('visibilitychange',function(){awake();tick();if(!document.hidden)weather()});
+var sx=0,sy=0;
+try{if(localStorage.getItem('solo')==='1')document.body.classList.add('solo')}catch(e){}
+document.addEventListener('touchstart',function(e){sx=e.touches[0].clientX;sy=e.touches[0].clientY},{passive:true});
+document.addEventListener('touchmove',function(e){e.preventDefault()},{passive:false});
+document.addEventListener('touchend',function(e){
+  var dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;
+  if(Math.abs(dx)<60||Math.abs(dx)<Math.abs(dy))return;
+  var on=document.body.classList.toggle('solo');
+  try{localStorage.setItem('solo',on?'1':'0')}catch(e){}
 });
-document.addEventListener('visibilitychange',function(){tick();keepAwake()});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
-paint();tick();keepAwake();setInterval(tick,1000);
+if(navigator.geolocation)navigator.geolocation.getCurrentPosition(function(p){pos=p.coords;place='現在地';weather()});
+tick();stocks();awake();
+setInterval(tick,1000);setInterval(weather,900000);
 </script>
 </body>
 </html>
