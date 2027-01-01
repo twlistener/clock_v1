@@ -29,7 +29,8 @@ td,th{padding:1px 0;font-weight:500}
 th{color:#888;font-size:13px}
 .today{background:#eee;color:#000;border-radius:6px;font-weight:800}
 #market{flex:1;min-height:0;position:relative;overflow:hidden}
-#stock{position:absolute;left:0;top:0;width:142.86%;height:142.86%;transform:scale(.7);transform-origin:0 0}
+#stock{position:absolute;inset:0}
+#stock>div:first-child{height:100%}
 #shield{position:absolute;inset:0 0 30px 0}
 #credit{font-size:8px;color:#666;text-align:right}
 body.solo #right{display:none}
@@ -40,20 +41,32 @@ body.solo #time span+span::before{content:":"}
 body.solo #date{font-size:38px}
 body.solo #wx{display:none}
 @media (orientation:portrait){body{flex-direction:column}#left,#right{width:100%;height:50%}#right{padding:0 8px 4px}#time{font-size:min(14vh,26vw)}}
+#wx #sky{font-size:64px;line-height:1.1;max-width:none}
+#wx #temp{font-size:56px;font-weight:600}
+#market{display:flex;flex-direction:column;padding:4px 10px 6px}
+#head{display:flex;justify-content:space-between;align-items:center;font-size:18px;font-weight:700}
+#pct{font-size:40px;line-height:1.1}
+#plot{flex:1;min-height:0;overflow:hidden}
+#keybtn{position:absolute;left:10%;right:10%;top:45%;font-size:18px;padding:12px;border:0;border-radius:10px;background:#eee;color:#000}
+#credit{font-size:12px;color:#999}
+body.chart #left,body.chart #calbox,body.chart #credit{display:none}
+body.chart #right{width:100%;padding:8px}
+body.chart #head{font-size:28px}
+body.chart #pct{font-size:72px}
 </style>
 </head>
 <body>
-<div id="left"><div id="time">--:--</div><div id="date"></div><section id="wx"><div id="temp">--°</div><div><div id="sky">天気を取得中</div><div class="sub" id="range"></div><div class="sub" id="sun"></div></div></section></div>
+<div id="left"><div id="time">--:--</div><div id="date"></div><section id="wx"><div id="sky">…</div><div id="temp">--°</div></section></div>
 <div id="right">
   
   <div id="calbox"><table id="cal"></table></div>
-  <section id="market"><div id="stock" class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div></div><div id="shield"></div></section>
-  <div id="credit">Weather data by Open-Meteo.com</div>
+  <section id="market"><div id="head"><span>SPY 週足</span><b id="pct"></b></div><div id="plot"></div><button id="keybtn">タップしてAPIキーを入力</button></section>
+  <div id="credit">Weather data by Open-Meteo.com ・ v6</div>
 </div>
 <script>
 var $=function(id){return document.getElementById(id)};
 var W='日月火水木金土', rise='06:00', set='18:00', day='';
-var retry,pos={latitude:35.68,longitude:139.76}, place='東京';
+var err='',retry,pos={latitude:35.68,longitude:139.76}, place='東京';
 function pad(n){return String(n).padStart(2,'0')}
 function calendar(d){
   var y=d.getFullYear(),m=d.getMonth(),first=new Date(y,m,1).getDay(),last=new Date(y,m+1,0).getDate();
@@ -72,9 +85,9 @@ function tick(){
   $('left').style.color=(hm>=rise&&hm<set)?'#ffb43c':'#4da3ff';
   if(day!==d.toDateString()){day=d.toDateString();calendar(d);weather()}
 }
-function sky(c){
-  if(c===0)return '快晴';if(c<=2)return '晴れ';if(c===3)return 'くもり';if(c<=48)return '霧';
-  if(c<=67)return '雨';if(c<=77)return '雪';if(c<=82)return 'にわか雨';if(c<=86)return 'にわか雪';return '雷雨';
+function sky(c,isDay){
+  if(c<=1)return isDay?'☀️':'🌙';if(c===2)return isDay?'⛅️':'☁️';if(c===3)return '☁️';if(c<=48)return '🌫';
+  if(c<=67)return '🌧';if(c<=77)return '❄️';if(c<=82)return '🌧';if(c<=86)return '❄️';return '⛈';
 }
 function weather(){
   fetch('https://api.open-meteo.com/v1/forecast?latitude='+pos.latitude.toFixed(2)+'&longitude='+pos.longitude.toFixed(2)+'&current_weather=true&daily=sunrise,sunset,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1')
@@ -83,38 +96,66 @@ function weather(){
     var c=j.current_weather,q=j.daily;
     rise=q.sunrise[0].slice(11);set=q.sunset[0].slice(11);
     $('temp').textContent=Math.round(c.temperature)+'°';
-    $('sky').textContent=place+' '+sky(c.weathercode);
-    $('range').innerHTML='最高'+Math.round(q.temperature_2m_max[0])+'° 最低'+Math.round(q.temperature_2m_min[0])+'° 降水'+q.precipitation_probability_max[0]+'%';
-    $('sun').innerHTML='日の出 '+rise+'<br>日の入り '+set;
+    $('sky').textContent=sky(c.weathercode,c.is_day!==0);err='';
     tick();
-  }).catch(function(e){$('sky').textContent='天気を取得できません（'+e.message+'）';clearTimeout(retry);retry=setTimeout(weather,30000)});
+  }).catch(function(e){err=e.message;$('sky').textContent='⚠️';clearTimeout(retry);retry=setTimeout(weather,30000)});
+}
+function getKey(){try{return localStorage.getItem('td_key')||''}catch(e){return memKey}}
+var memKey='',rows=null,stockErr='';
+function col(now,prev){var p=(now-prev)/prev*100;return p>0.1?'#30d158':p<-0.1?'#ff453a':'#ffffff'}
+function draw(){
+  var el=$('plot'),w=el.clientWidth,h=el.clientHeight;
+  if(!rows||!w||!h)return;
+  var hi=Math.max.apply(null,rows.map(function(r){return r.h})),lo=Math.min.apply(null,rows.map(function(r){return r.l}));
+  var y=function(v){return (2+(hi-v)/(hi-lo||1)*(h-4)).toFixed(1)},step=w/(rows.length-1),o='';
+  for(var i=1;i<rows.length;i++){
+    var r=rows[i],c=col(r.c,rows[i-1].c),x=(i-.5)*step,top=+y(Math.max(r.o,r.c)),bot=+y(Math.min(r.o,r.c));
+    o+='<path d="M'+x.toFixed(1)+' '+y(r.h)+'V'+y(r.l)+'" stroke="'+c+'" stroke-width="1.5"/><rect x="'+(x-step*.35).toFixed(1)+'" y="'+top+'" width="'+(step*.7).toFixed(1)+'" height="'+Math.max(2,bot-top).toFixed(1)+'" fill="'+c+'"/>';
+  }
+  el.innerHTML='<svg width="'+w+'" height="'+h+'">'+o+'</svg>';
+  var n=rows[rows.length-1].c,m=rows[rows.length-2].c,p=(n-m)/m*100;
+  $('pct').textContent=(p>0?'+':'')+p.toFixed(2)+'%';$('pct').style.color=col(n,m);
 }
 function stocks(){
-  var s=document.createElement('script');
-  s.src='https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js';
-  s.async=true;
-  s.text=JSON.stringify({width:'100%',height:'100%',colorTheme:'dark',isTransparent:true,showSymbolLogo:false,locale:'ja',symbolsGroups:[{name:'米国ETF・為替',symbols:[
-    {name:'AMEX:SPY',displayName:'S&P500 (SPY)'},{name:'NASDAQ:QQQ',displayName:'NASDAQ100 (QQQ)'},
-    {name:'AMEX:DIA',displayName:'NYダウ (DIA)'},{name:'AMEX:VT',displayName:'全世界 (VT)'},{name:'FX:USDJPY',displayName:'ドル円'}]}]});
-  $('stock').appendChild(s);
+  var k=getKey();$('keybtn').style.display=k&&!stockErr?'none':'block';
+  if(!k)return;
+  fetch('https://api.twelvedata.com/time_series?symbol=SPY&interval=1week&outputsize=27&apikey='+encodeURIComponent(k))
+  .then(function(r){return r.json()})
+  .then(function(j){
+    if(!j.values||j.values.length<2)throw new Error(j.message||'データなし');
+    rows=j.values.map(function(v){return {o:+v.open,h:+v.high,l:+v.low,c:+v.close}}).reverse();
+    stockErr='';$('keybtn').style.display='none';draw();
+  }).catch(function(e){
+    stockErr=e.message;$('keybtn').textContent='⚠️ タップして確認';$('keybtn').style.display='block';
+  });
 }
+$('keybtn').addEventListener('click',function(){
+  var k=prompt((stockErr?'エラー: '+stockErr+'\n':'')+'Twelve DataのAPIキー',getKey());
+  if(!k)return;
+  memKey=k.trim();stockErr='';try{localStorage.setItem('td_key',memKey)}catch(e){}
+  stocks();
+});
+window.addEventListener('resize',draw);
 function awake(){if(navigator.wakeLock&&document.visibilityState==='visible')navigator.wakeLock.request('screen').catch(function(){})}
 document.addEventListener('click',awake);
-document.addEventListener('visibilitychange',function(){awake();tick();if(!document.hidden)weather()});
-var sx=0,sy=0;
-try{if(localStorage.getItem('solo')==='1')document.body.classList.add('solo')}catch(e){}
+$('sky').addEventListener('click',function(){if(err)alert('天気の取得エラー: '+err)});
+document.addEventListener('visibilitychange',function(){awake();tick();if(!document.hidden){weather();stocks()}});
+var sx=0,sy=0,mode=0,names=['','solo','chart'];
+try{mode=+localStorage.getItem('mode')||0}catch(e){}
+function show(){document.body.className=names[mode];draw()}
 document.addEventListener('touchstart',function(e){sx=e.touches[0].clientX;sy=e.touches[0].clientY},{passive:true});
 document.addEventListener('touchmove',function(e){e.preventDefault()},{passive:false});
 document.addEventListener('touchend',function(e){
   var dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;
   if(Math.abs(dx)<60||Math.abs(dx)<Math.abs(dy))return;
-  var on=document.body.classList.toggle('solo');
-  try{localStorage.setItem('solo',on?'1':'0')}catch(e){}
+  mode=(mode+(dx<0?1:2))%3;show();
+  try{localStorage.setItem('mode',mode)}catch(e){}
 });
+show();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 if(navigator.geolocation)navigator.geolocation.getCurrentPosition(function(p){pos=p.coords;place='現在地';weather()});
 tick();stocks();awake();
-setInterval(tick,1000);setInterval(weather,900000);
+setInterval(tick,1000);setInterval(weather,900000);setInterval(stocks,900000);
 </script>
 </body>
 </html>
