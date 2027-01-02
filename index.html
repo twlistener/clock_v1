@@ -75,6 +75,22 @@ body.chart #pct{font-size:60px}
 #hours b{font-size:22px}
 #hours em{font-style:normal;font-size:13px;color:#64d2ff;margin-top:4px}
 @media (orientation:portrait){#hours{grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(6,1fr)}}
+#time.rain span,#time.thunder span,#time.cloud span,#time.wind span,#time.snow span{background-color:currentColor;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+#time.rain span,#time.thunder span{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='60'%3E%3Cpath d='M9 4v18M27 34v18M18 20v8M2 44v8' stroke='%23006bd6' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E");animation:fall .7s linear infinite}
+#time.cloud span{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='90'%3E%3Cg fill='%237d8a9c'%3E%3Cellipse cx='40' cy='30' rx='30' ry='12'/%3E%3Ccircle cx='34' cy='23' r='13'/%3E%3Ccircle cx='52' cy='25' r='9'/%3E%3Cellipse cx='115' cy='70' rx='34' ry='12'/%3E%3Ccircle cx='108' cy='62' r='13'/%3E%3Ccircle cx='128' cy='65' r='9'/%3E%3C/g%3E%3C/svg%3E");animation:drift 9s linear infinite}
+#time.wind span{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='48'%3E%3Cpath d='M4 10h50M70 24h42M20 38h30' stroke='%235b6b82' stroke-width='4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");animation:blow .6s linear infinite}
+#time.snow span{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='64'%3E%3Cg fill='%235aa9ff'%3E%3Ccircle cx='8' cy='8' r='5'/%3E%3Ccircle cx='34' cy='22' r='3.5'/%3E%3Ccircle cx='16' cy='40' r='4'/%3E%3Ccircle cx='40' cy='54' r='5'/%3E%3C/g%3E%3C/svg%3E");animation:snow 2.4s linear infinite}
+@keyframes snow{from{background-position:0 0}to{background-position:48px 64px}}
+#time.wind{animation:sway 1.6s ease-in-out infinite}
+#time.thunder{animation:flash 4s linear infinite}
+@keyframes fall{from{background-position:0 0}to{background-position:0 60px}}
+@keyframes drift{from{background-position:0 0}to{background-position:160px 0}}
+@keyframes blow{from{background-position:0 0}to{background-position:120px 0}}
+@keyframes sway{0%,100%{transform:skewX(0)}50%{transform:skewX(-7deg)}}
+@keyframes flash{0%,88%,94%,100%{filter:none}90%,97%{filter:brightness(1.8) drop-shadow(0 0 18px #ffe95c)}}
+th:nth-child(1),td:nth-child(1){color:#ff6b61}
+th:nth-child(7),td:nth-child(7){color:#5aa9ff}
+td.today{color:#000}
 </style>
 </head>
 <body>
@@ -83,7 +99,7 @@ body.chart #pct{font-size:60px}
   
   <div id="calbox"><table id="cal"></table></div>
   <section id="market"><div id="head"><span id="name"></span><b id="pct"></b></div><div id="plot"></div><button id="keybtn">タップしてAPIキーを入力</button></section>
-  <div id="credit">Weather data by Open-Meteo.com ・ v9</div>
+  <div id="credit">Weather data by Open-Meteo.com ・ v12</div>
 </div>
 <div id="hours" hidden></div>
 <script>
@@ -101,11 +117,24 @@ function calendar(d){
   }
   $('cal').innerHTML=h+'</tr>';
 }
+function mins(t){return +t.slice(0,2)*60+ +t.slice(3,5)}
+function sunColor(m){
+  var r=mins(rise),e=mins(set),B=[77,163,255],O=[255,138,42],N=[255,241,224];
+  var k=[[r-30,B],[r,O],[r+40,N],[e-40,N],[e,O],[e+30,B]],a=B,b=B,t=0;
+  for(var i=0;i<k.length-1;i++)if(m>=k[i][0]&&m<k[i+1][0]){a=k[i][1];b=k[i+1][1];t=(m-k[i][0])/(k[i+1][0]-k[i][0])}
+  return 'rgb('+a.map(function(v,j){return Math.round(v+(b[j]-v)*t)}).join(',')+')';
+}
+function rain(){
+  var w=wd?wd.current_weather:{weathercode:0,windspeed:0},c=w.weathercode;
+  var t=(location.search.match(/rain|snow|cloud|wind|thunder/)||[])[0];
+  if(!t)t=c>=95?'thunder':(c>=71&&c<=77)||c===85||c===86?'snow':(c>=51&&c<=67)||(c>=80&&c<=82)?'rain':w.windspeed>=36?'wind':c===3||c===45||c===48?'cloud':'';
+  if($('time').className!==t)$('time').className=t;
+}
 function tick(){
   var d=new Date(),hm=pad(d.getHours())+':'+pad(d.getMinutes());
-  $('time').innerHTML='<span>'+pad(d.getHours())+'</span><span>'+pad(d.getMinutes())+'</span>';
+  if($('time').getAttribute('data-t')!==hm){$('time').setAttribute('data-t',hm);$('time').innerHTML='<span>'+pad(d.getHours())+'</span><span>'+pad(d.getMinutes())+'</span>'}
   $('date').textContent=(d.getMonth()+1)+'月'+d.getDate()+'日（'+W[d.getDay()]+'）';
-  $('left').style.color=(hm>=rise&&hm<set)?'#ffb43c':'#4da3ff';
+  $('left').style.color=sunColor(d.getHours()*60+d.getMinutes());rain();
   if(day!==d.toDateString()){day=d.toDateString();calendar(d);weather()}
 }
 function sky(c,isDay){
